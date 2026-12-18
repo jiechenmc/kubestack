@@ -5,4 +5,5 @@ base:
     - dev
     - kubernetes
     - journald
+    - network
     - minion
