@@ -212,6 +212,9 @@ customConfig:
         prio = to_int(.PRIORITY) ?? 6
         unit = string(._SYSTEMD_UNIT) ?? ""
         ident = string(.SYSLOG_IDENTIFIER) ?? string(._COMM) ?? ""
+        # vrl doesn't take an if-expression as an object literal value, so compute these first
+        svc = if unit != "" { replace(unit, r'\.service$', "") } else { ident }
+        lvl = if prio <= 2 { "fatal" } else if prio == 3 { "error" } else if prio == 4 { "warn" } else if prio == 7 { "debug" } else { "info" }
         . = {
           "timestamp": .timestamp,
           "source": "journald",
@@ -219,10 +222,10 @@ customConfig:
           "namespace": "",
           "pod": "",
           "container": "",
-          "service": if unit != "" { replace(unit, r'\.service$', "") } else { ident },
+          "service": svc,
           "stream": ident,
           "message": string(.message) ?? "",
-          "level": if prio <= 2 { "fatal" } else if prio == 3 { "error" } else if prio == 4 { "warn" } else if prio == 7 { "debug" } else { "info" },
+          "level": lvl,
           "trace_id": "",
         }
 
