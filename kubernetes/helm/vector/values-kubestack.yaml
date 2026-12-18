@@ -118,9 +118,9 @@ customConfig:
         match(string!(.message), r'^\S') &&
         !match(string!(.message), r'^#\d+: ') &&
         !starts_with(string!(.message), "Caused by: ")
-      expire_after_ms: 2000
-      flush_period_ms: 500
-      max_events: 1000
+      expire_after_ms: 1000
+      flush_period_ms: 250
+      max_events: 250
       merge_strategies:
         message: concat_newline
         timestamp: retain
@@ -253,8 +253,8 @@ customConfig:
       date_time_best_effort: true
       compression: gzip
       batch:
-        max_bytes: 10485760
-        timeout_secs: 5
+        max_bytes: 2097152
+        timeout_secs: 2
       # survive a clickhouse restart or outage: up to 1GiB per node queued on disk
       buffer:
         type: disk
