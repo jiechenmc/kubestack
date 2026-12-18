@@ -193,19 +193,25 @@ remove_setroubleshoot:
       - setroubleshoot-server
       - setroubleshoot-plugins
 
-# hostPath for the otel-logs agent's filelog checkpoints. the collector runs as root, but selinux
-# still only lets containers write container_file_t paths (a plain mkdir gets container_var_lib_t)
-otelcol_storage_dir:
+# hostPath for the vector agent's checkpoints (pod log offsets, journal cursor) and its disk buffer.
+# vector runs as root, but selinux still only lets containers write container_file_t paths (a plain
+# mkdir gets container_var_lib_t)
+vector_data_dir:
   file.directory:
-    - name: /var/lib/otelcol
+    - name: /var/lib/vector
     - user: root
     - group: root
     - mode: "0755"
   cmd.run:
-    - name: chcon -R -t container_file_t /var/lib/otelcol
-    - unless: ls -dZ /var/lib/otelcol | grep -q container_file_t
+    - name: chcon -R -t container_file_t /var/lib/vector
+    - unless: ls -dZ /var/lib/vector | grep -q container_file_t
     - require:
-      - file: otelcol_storage_dir
+      - file: vector_data_dir
+
+# the otel-logs collector's checkpoints, before vector replaced it
+otelcol_storage_dir:
+  file.absent:
+    - name: /var/lib/otelcol
 
 add_autocomplete_to_zshrc:
   file.append:

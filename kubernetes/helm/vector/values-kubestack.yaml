@@ -1,0 +1,258 @@
+# kubestack overrides for vector (chart defaults stay in values.yaml)
+# chart: vector/vector, Agent role = daemonset on every node. ships two kinds of logs into clickhouse
+# (logs.logs, kubernetes/infrastructure/logging/clickhouse.yaml):
+#   - pod logs from /var/log/pods, with namespace/pod/container/service from the kubernetes api
+#   - the host's systemd journal (kubelet, crio, salt-highstate, sshd, kernel), persisted to
+#     /var/log/journal by salt (salt/state/journald.sls)
+# replaces the otel-logs collector + loki. the severity rules below are the ones it had, in vrl
+
+role: Agent
+
+# the debian image ships journalctl (systemd 257, same as rocky 10), which the journald source runs;
+# the default distroless image has none
+image:
+  base: debian
+
+# journald reads the host's journal files and the machine id they're named after; both
+# /var/log and /var/lib are already mounted by the chart
+extraVolumes:
+  - name: machine-id
+    hostPath:
+      path: /etc/machine-id
+      type: File
+extraVolumeMounts:
+  - name: machine-id
+    mountPath: /etc/machine-id
+    readOnly: true
+
+# control-plane nodes too, so their kubelet/etcd/apiserver logs are collected
+tolerations:
+  - operator: Exists
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    memory: 512Mi
+
+# own metrics (events in/out, buffer size, sink errors) for prometheus
+podMonitor:
+  enabled: true
+
+service:
+  enabled: false
+
+customConfig:
+  data_dir: /vector-data-dir
+  api:
+    enabled: true
+    address: 127.0.0.1:8686
+  sources:
+    vector_metrics:
+      type: internal_metrics
+
+    pods:
+      type: kubernetes_logs
+      # vector's own pod: its warnings about a failing sink would be shipped into that sink
+      extra_label_selector: app.kubernetes.io/name!=vector
+      # cri splits lines over 16KiB; join them back (same limit the otel container parser had: 100KiB)
+      auto_partial_merge: true
+      max_merged_line_bytes: 102400
+
+    journal:
+      type: journald
+      journal_directory: /var/log/journal
+      # don't replay the whole journal on the first start; checkpoints in data_dir after that
+      since_now: true
+      # conmon (crio's per-container monitor) chatter; the containers' own output comes from /var/log/pods
+      exclude_matches:
+        SYSLOG_IDENTIFIER: [conmon]
+
+  transforms:
+    # flatten a pod log event into the clickhouse columns
+    pods_shape:
+      type: remap
+      inputs: [pods]
+      source: |
+        k = .kubernetes
+        labels = object(k.pod_labels) ?? {}
+        ns = string(k.pod_namespace) ?? ""
+        svc = string(labels."app.kubernetes.io/instance") ??
+              string(labels."app.kubernetes.io/name") ??
+              string(labels.app) ??
+              string(k.container_name) ?? ""
+        # rook sets app.kubernetes.io/instance to the daemon id (mon-a -> "a", osd-0 -> "0");
+        # use app + daemon id instead (rook-ceph-mon-a, rook-ceph-osd-0)
+        if ns == "rook-ceph" && exists(labels.app) && exists(labels.ceph_daemon_id) {
+          svc = string!(labels.app) + "-" + string!(labels.ceph_daemon_id)
+        }
+        . = {
+          "timestamp": .timestamp,
+          "source": "pod",
+          "host": string(k.pod_node_name) ?? "",
+          "namespace": ns,
+          "pod": string(k.pod_name) ?? "",
+          "container": string(k.container_name) ?? "",
+          "service": svc,
+          "message": string(.message) ?? "",
+          "file": string(.file) ?? "",
+          "stream": string(.stream) ?? "",
+        }
+
+    # join continuation lines onto the entry they belong to (per log file, so containers never mix):
+    # indented lines (stack traces, wrapped output), ceph-csi "#1: ..." error details, java "Caused by:".
+    # without this each continuation would be its own row with no level
+    pods_multiline:
+      type: reduce
+      inputs: [pods_shape]
+      group_by: [file]
+      starts_when: >-
+        match(string!(.message), r'^\S') &&
+        !match(string!(.message), r'^#\d+: ') &&
+        !starts_with(string!(.message), "Caused by: ")
+      expire_after_ms: 2000
+      flush_period_ms: 500
+      max_events: 1000
+      merge_strategies:
+        message: concat_newline
+        timestamp: discard
+        source: discard
+        host: discard
+        namespace: discard
+        pod: discard
+        container: discard
+        service: discard
+        file: discard
+        stream: discard
+
+    # clean, drop blank lines and set a level on every pod log line
+    pods_level:
+      type: remap
+      inputs: [pods_multiline]
+      drop_on_abort: true
+      source: |
+        msg = string!(.message)
+        # terminal output that only makes sense on a console: colour/cursor escape codes, and the
+        # minecraft console's ">...." prompt redraw glued to the front of lines
+        msg = replace(msg, r'\x1b\[[0-9;?]*[A-Za-z]', "")
+        msg = replace(msg, r'^>\.{2,}', "")
+        # blank lines (e.g. the infisical operator prints one between messages) carry nothing
+        if match(msg, r'^\s*$') { abort }
+        .message = msg
+        del(.file)
+
+        lvl = ""
+        # structured: logfmt level=..., json "level": "..." / "severity": "..."
+        m = parse_regex(msg, r'(?:^|\s)level=(?P<l>"?[A-Za-z]+)') ?? parse_regex(msg, r'"(?:level|severity)"\s*:\s*"(?P<l>[A-Za-z]+)"') ?? null
+        if m != null { lvl = downcase(replace(string!(m.l), "\"", "")) }
+
+        if lvl == "" {
+          # klog (kubernetes components, csi sidecars): I1010 05:25:11.217060 ...
+          k = parse_regex(msg, r'^(?P<l>[IWEF])\d{4} ') ?? null
+          if k != null {
+            lvl = get!({"I": "info", "W": "warn", "E": "error", "F": "fatal"}, [string!(k.l)])
+          }
+        }
+        if lvl == "" {
+          # ceph daemons: "debug <time> <thread> <prio> ..." (-1 derr, 0-4 info, 5+ debug)
+          c = parse_regex(msg, r'^debug \S+ [0-9a-f]+ +(?P<p>-?\d+) ') ?? null
+          if c != null {
+            p = to_int!(c.p)
+            lvl = if p < 0 { "error" } else if p <= 4 { "info" } else { "debug" }
+          }
+        }
+        if lvl == "" {
+          # ceph cluster/audit log [DBG]/[INF]/[WRN]/[ERR] and nginx error log [warn]/[error]
+          if match(msg, r'\[(DBG|debug)\]') { lvl = "debug" }
+          else if match(msg, r'\[(INF|info|notice)\]') { lvl = "info" }
+          else if match(msg, r'\[(WRN|warn|warning)\]') { lvl = "warn" }
+          else if match(msg, r'\[(ERR|error|crit|alert|emerg)\]') { lvl = "error" }
+        }
+        if lvl == "" {
+          # http access logs (nginx combined, cortex gateway): 5xx error, 4xx warn, otherwise info
+          a = parse_regex(msg, r'^\S+ - \S+ \[[^\]]+\] +(?:"[^"]*" )?(?P<s>\d)\d\d ') ?? null
+          if a != null {
+            lvl = if a.s == "5" { "error" } else if a.s == "4" { "warn" } else { "info" }
+          } else if match(msg, r'^\S+ - \S+ \[[^\]]+\] ') { lvl = "info" }
+        }
+        if lvl == "" {
+          # log4j "[hh:mm:ss] [thread/LEVEL] ..." (minecraft server and mods)
+          j = parse_regex(msg, r'^\[[0-9:]+\] \[[^\]]*/(?P<l>DEBUG|TRACE|INFO|WARN|ERROR|FATAL)\]') ?? null
+          if j != null { lvl = downcase(string!(j.l)) }
+        }
+        if lvl == "" {
+          # python logging "%(asctime)s %(levelname)s %(name)s ..." (trix api, uvicorn). before the
+          # wording guess: uvicorn logs everything to a logger named "uvicorn.error"
+          py = parse_regex(msg, r'^\d{4}-\d\d-\d\d [\d:,.]+ (?P<l>DEBUG|INFO|WARNING|ERROR|CRITICAL) ') ?? null
+          if py != null { lvl = downcase(string!(py.l)) }
+        }
+        if lvl == "" {
+          # anything still without a level: guess from wording, otherwise info (never empty)
+          if match(msg, r'(?i)\b(error|errors|err|fail|failed|failure|fatal|panic|exception)\b') { lvl = "error" }
+          else if match(msg, r'(?i)\b(warn|warning|deprecated)\b') { lvl = "warn" }
+          else { lvl = "info" }
+        }
+        # one spelling per level
+        .level = get(
+          {"warning": "warn", "err": "error", "critical": "fatal", "crit": "fatal", "panic": "fatal",
+           "dpanic": "fatal", "trace": "debug", "dbg": "debug", "eror": "error", "notice": "info",
+           "information": "info"},
+          [lvl]) ?? lvl
+
+        # trace id when the app logs one (json trace_id/traceId, logfmt trace_id=); links to tempo
+        t = parse_regex(msg, r'(?i)"?trace_?id"?\s*[:=]\s*"?(?P<t>[0-9a-f]{32})') ?? null
+        .trace_id = if t != null { string!(t.t) } else { "" }
+
+    # journal entries into the same columns. syslog PRIORITY 0-7 is the level
+    journal_shape:
+      type: remap
+      inputs: [journal]
+      source: |
+        prio = to_int(.PRIORITY) ?? 6
+        unit = string(._SYSTEMD_UNIT) ?? ""
+        ident = string(.SYSLOG_IDENTIFIER) ?? string(._COMM) ?? ""
+        . = {
+          "timestamp": .timestamp,
+          "source": "journald",
+          "host": string(.host) ?? string(._HOSTNAME) ?? "",
+          "namespace": "",
+          "pod": "",
+          "container": "",
+          "service": if unit != "" { replace(unit, r'\.service$', "") } else { ident },
+          "stream": ident,
+          "message": string(.message) ?? "",
+          "level": if prio <= 2 { "fatal" } else if prio == 3 { "error" } else if prio == 4 { "warn" } else if prio == 7 { "debug" } else { "info" },
+          "trace_id": "",
+        }
+
+  sinks:
+    clickhouse:
+      type: clickhouse
+      inputs: [pods_level, journal_shape]
+      endpoint: http://clickhouse.logging.svc:8123
+      database: logs
+      table: logs
+      auth:
+        strategy: basic
+        user: vector
+        password: ""
+      # columns the event doesn't have get their default; fields the table doesn't have are dropped
+      # instead of failing the whole batch
+      skip_unknown_fields: true
+      date_time_best_effort: true
+      compression: gzip
+      batch:
+        max_bytes: 10485760
+        timeout_secs: 5
+      # survive a clickhouse restart or outage: up to 1GiB per node queued on disk
+      buffer:
+        type: disk
+        max_size: 1073741824
+        when_full: block
+
+    # named so the chart's container port is "prom-exporter", the port the PodMonitor scrapes
+    prom_exporter:
+      type: prometheus_exporter
+      inputs: [vector_metrics]
+      address: 0.0.0.0:9090

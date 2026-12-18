@@ -1,0 +1,256 @@
+# clickhouse: single-node log store (argo cd app "clickhouse"), written by vector (kubernetes/helm/vector),
+# read by grafana (ClickHouse datasource). one table, logs.logs (schema.sql below):
+#   - last 7 days on the pvc ("hot" volume), then moved to the ceph rgw bucket ("cold" volume, with a
+#     local read cache on the pvc), deleted after 365 days
+# no auth beyond user names, same as loki had: "vector" may insert into logs.*, "grafana" is read-only,
+# "default" only answers on localhost (kubectl exec ... clickhouse-client)
+#
+# the schema is applied by the image's initdb step, which only runs on an empty data dir. after changing
+# schema.sql, apply it by hand (every statement is IF NOT EXISTS / idempotent, ALTERs go in by hand):
+#   kubectl -n logging exec clickhouse-0 -- clickhouse-client --queries-file /docker-entrypoint-initdb.d/schema.sql
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clickhouse-config
+  namespace: logging
+data:
+  kubestack.xml: |
+    <clickhouse>
+      <logger>
+        <level>warning</level>
+        <console>1</console>
+      </logger>
+      <listen_host>0.0.0.0</listen_host>
+      <!-- server metrics for the PodMonitor below -->
+      <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+      </prometheus>
+      <storage_configuration>
+        <disks>
+          <!-- S3_ENDPOINT and the keys come from the bucket claim (env in the StatefulSet) -->
+          <s3>
+            <type>s3</type>
+            <endpoint from_env="S3_ENDPOINT"/>
+            <access_key_id from_env="AWS_ACCESS_KEY_ID"/>
+            <secret_access_key from_env="AWS_SECRET_ACCESS_KEY"/>
+            <metadata_path>/var/lib/clickhouse/disks/s3/</metadata_path>
+          </s3>
+          <!-- recently read cold data stays on the pvc -->
+          <s3_cached>
+            <type>cache</type>
+            <disk>s3</disk>
+            <path>/var/lib/clickhouse/disks/s3_cache/</path>
+            <max_size>2147483648</max_size>
+          </s3_cached>
+        </disks>
+        <policies>
+          <tiered>
+            <volumes>
+              <hot>
+                <disk>default</disk>
+              </hot>
+              <cold>
+                <disk>s3_cached</disk>
+              </cold>
+            </volumes>
+            <!-- also move the oldest parts early if the pvc gets above 90% full -->
+            <move_factor>0.1</move_factor>
+          </tiered>
+        </policies>
+      </storage_configuration>
+      <!-- clickhouse's own system log tables otherwise grow forever on a small pvc -->
+      <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
+      <query_thread_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_thread_log>
+      <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
+      <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+      <trace_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></trace_log>
+      <metric_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></metric_log>
+      <asynchronous_metric_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></asynchronous_metric_log>
+      <processors_profile_log><ttl>event_date + INTERVAL 3 DAY DELETE</ttl></processors_profile_log>
+      <error_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></error_log>
+    </clickhouse>
+  users.xml: |
+    <clickhouse>
+      <profiles>
+        <!-- readonly=2: no writes or DDL, but the grafana plugin may still set query settings -->
+        <grafana>
+          <readonly>2</readonly>
+          <max_execution_time>60</max_execution_time>
+        </grafana>
+      </profiles>
+      <users>
+        <default>
+          <networks replace="replace">
+            <ip>::1</ip>
+            <ip>127.0.0.1</ip>
+          </networks>
+        </default>
+        <vector>
+          <password></password>
+          <networks><ip>::/0</ip></networks>
+          <profile>default</profile>
+          <quota>default</quota>
+          <grants>
+            <query>GRANT INSERT, SELECT ON logs.*</query>
+          </grants>
+        </vector>
+        <grafana>
+          <password></password>
+          <networks><ip>::/0</ip></networks>
+          <profile>grafana</profile>
+          <quota>default</quota>
+          <grants>
+            <query>GRANT SELECT ON logs.*</query>
+          </grants>
+        </grafana>
+      </users>
+    </clickhouse>
+  schema.sql: |
+    CREATE DATABASE IF NOT EXISTS logs;
+
+    -- one row per log line. source: "pod" (container output) or "journald" (host systemd journal;
+    -- namespace/pod/container are empty, service is the unit, stream the syslog identifier)
+    CREATE TABLE IF NOT EXISTS logs.logs
+    (
+        timestamp  DateTime64(9) CODEC(Delta, ZSTD(1)),
+        source     LowCardinality(String),
+        host       LowCardinality(String),
+        namespace  LowCardinality(String),
+        pod        LowCardinality(String),
+        container  LowCardinality(String),
+        service    LowCardinality(String),
+        stream     LowCardinality(String),
+        level      LowCardinality(String),
+        message    String CODEC(ZSTD(3)),
+        trace_id   String CODEC(ZSTD(1)),
+        INDEX idx_message message TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+        INDEX idx_trace_id trace_id TYPE bloom_filter(0.001) GRANULARITY 1
+    )
+    ENGINE = MergeTree
+    PARTITION BY toDate(timestamp)
+    ORDER BY (namespace, pod, timestamp)
+    TTL toDateTime(timestamp) + INTERVAL 7 DAY TO VOLUME 'cold',
+        toDateTime(timestamp) + INTERVAL 365 DAY DELETE
+    SETTINGS storage_policy = 'tiered', ttl_only_drop_parts = 1;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse
+  namespace: logging
+  labels:
+    app.kubernetes.io/name: clickhouse
+spec:
+  selector:
+    app.kubernetes.io/name: clickhouse
+  ports:
+    - name: http
+      port: 8123
+    - name: native
+      port: 9000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickhouse
+  namespace: logging
+  labels:
+    app.kubernetes.io/name: clickhouse
+spec:
+  serviceName: clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse
+    spec:
+      # lets clickhouse flush in-memory parts before it is killed
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: clickhouse
+          # 25.8 LTS
+          image: docker.io/clickhouse/clickhouse-server:25.8
+          env:
+            # users come from users.xml; don't let the entrypoint write its own default-user config
+            - name: CLICKHOUSE_SKIP_USER_SETUP
+              value: "1"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: clickhouse-bucket, key: AWS_ACCESS_KEY_ID }
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: clickhouse-bucket, key: AWS_SECRET_ACCESS_KEY }
+            # path-style url: rgw endpoint / bucket / prefix
+            - name: S3_ENDPOINT
+              value: http://rook-ceph-rgw-objectstore.rook-ceph.svc:80/clickhouse-logs/data/
+          ports:
+            - name: http
+              containerPort: 8123
+            - name: native
+              containerPort: 9000
+            - name: metrics
+              containerPort: 9363
+          readinessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: http }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 5
+          # clickhouse sizes its memory and thread pools from the cgroup limits
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              memory: 4Gi
+          # thread priorities and mlock of the binary; clickhouse warns without them
+          securityContext:
+            capabilities:
+              add: [SYS_NICE, IPC_LOCK]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: config
+              mountPath: /etc/clickhouse-server/config.d/kubestack.xml
+              subPath: kubestack.xml
+            - name: config
+              mountPath: /etc/clickhouse-server/users.d/kubestack.xml
+              subPath: users.xml
+            - name: config
+              mountPath: /docker-entrypoint-initdb.d/schema.sql
+              subPath: schema.sql
+      volumes:
+        - name: config
+          configMap:
+            name: clickhouse-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            # 7 days of hot logs + the 2GiB cold read cache + system tables
+            storage: 20Gi
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: clickhouse
+  namespace: logging
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics

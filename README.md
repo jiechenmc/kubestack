@@ -31,7 +31,7 @@ In addition to the `k3s` and `kind` clusters, I use `Docker` compose since it is
 
 <figure>
   <img src="docs/kubestack-homelab.svg" alt="Kubestack architecture: network and ingress, apps and platform, observability, and Rook-Ceph storage on one node">
-  <figcaption>LAN devices resolve <code>*.home.arpa</code> through Pi-hole to Traefik; internet traffic reaches trix through a Cloudflare tunnel; Cortex, Tempo and Loki keep their data in S3 buckets on Ceph.</figcaption>
+  <figcaption>LAN devices resolve <code>*.home.arpa</code> through Pi-hole to Traefik; internet traffic reaches trix through a Cloudflare tunnel; Cortex and Tempo keep their data in S3 buckets on Ceph, and ClickHouse moves logs older than 7 days there.</figcaption>
 </figure>
 
 ## Applications
@@ -39,7 +39,7 @@ In addition to the `k3s` and `kind` clusters, I use `Docker` compose since it is
 - Pi-hole
   - Pi-hole is a DNS and DHCP server. I use the `DNS` server to block social media when I have to study, and the `DHCP` server to assign IP to my virtual machines and `JetKVM`.
 - Grafana Observability Stack
-  - Grafana, Prometheus, Loki, Alloy
+  - Grafana, Prometheus, Vector, ClickHouse
 - Open Telemetry
   - Looking to make some apps implementing OTEL using Go and Python
 - Jenkins

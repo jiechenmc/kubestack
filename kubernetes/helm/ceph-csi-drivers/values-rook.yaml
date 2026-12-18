@@ -18,7 +18,7 @@ operatorConfig:
       priorityClassName: system-node-critical
     controllerPlugin:
       priorityClassName: system-cluster-critical
-    # csi logs go to stderr (collected by the otel-logs daemonset into loki). rotation adds file logging
+    # csi logs go to stderr (collected by the vector daemonset into clickhouse). rotation adds file logging
     # plus a log-rotator sidecar whose cephcsi image has no logrotate binary ("logrotate: command not found")
     log:
       rotation:

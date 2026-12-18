@@ -23,7 +23,7 @@ spec:
     - name: OTEL_EXPORTER_OTLP_PROTOCOL
       value: http/protobuf
     # traces only: the gateway has no metrics/logs pipelines (metrics come from prometheus, logs
-    # from the otel-logs daemonset)
+    # from the vector daemonset)
     - name: OTEL_METRICS_EXPORTER
       value: none
     - name: OTEL_LOGS_EXPORTER

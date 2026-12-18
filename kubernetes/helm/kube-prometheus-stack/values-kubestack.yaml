@@ -286,9 +286,9 @@ grafana:
     existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
-  # grafana 13 no longer bundles the loki datasource; install it from the plugin catalog at startup
+  # logs live in clickhouse (kubernetes/infrastructure/logging); its datasource is a catalog plugin
   plugins:
-    - loki
+    - grafana-clickhouse-datasource
   # keep grafana.db (users, ui-edited dashboards, preferences) and installed plugins across restarts
   persistence:
     enabled: true
@@ -349,30 +349,33 @@ grafana:
           tags:
             - key: service.name
               value: service_name
+        # span -> the log lines that carry its trace id (vector pulls trace_id out of the line)
         tracesToLogsV2:
-          datasourceUid: loki
+          datasourceUid: clickhouse
           spanStartTimeShift: -5m
           spanEndTimeShift: 5m
-          filterByTraceID: true
-    - name: Loki
-      uid: loki
-      type: loki
-      url: http://loki.logging.svc:3100
+          customQuery: true
+          query: "SELECT timestamp, message AS body, level, namespace, pod, container FROM logs.logs WHERE $$__timeFilter(timestamp) AND trace_id = '$${__span.traceId}' ORDER BY timestamp"
+    # logs (vector -> clickhouse logs.logs): explore, and the logs view of the clickhouse plugin
+    - name: ClickHouse
+      uid: clickhouse
+      type: grafana-clickhouse-datasource
       access: proxy
       jsonData:
-        # otlp logs carry trace_id as structured metadata; link it to tempo
-        derivedFields:
-          - name: TraceID
-            matcherType: label
-            matcherRegex: trace_id
-            datasourceUid: tempo
-            url: "$${__value.raw}"
-          # every log line links to its pod's overview (stats + logs + traces together)
-          - name: Pod overview
-            matcherType: label
-            matcherRegex: k8s_pod_name
-            url: "/d/pod-overview/pod-overview?var-namespace=$$__all&var-pod=$${__value.raw}&$${__url_time_range}"
-            urlDisplayLabel: Pod overview
+        host: clickhouse.logging.svc
+        port: 8123
+        protocol: http
+        username: grafana
+        defaultDatabase: logs
+        defaultTable: logs
+        logs:
+          defaultDatabase: logs
+          defaultTable: logs
+          otelEnabled: false
+          timeColumn: timestamp
+          levelColumn: level
+          messageColumn: message
+          contextColumns: [namespace, pod, container, host, service]
     # continuous profiling (argo cd app pyroscope); profiles drilldown app in grafana's menu
     - name: Pyroscope
       uid: pyroscope

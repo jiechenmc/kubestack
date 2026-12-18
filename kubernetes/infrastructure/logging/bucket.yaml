@@ -1,13 +1,14 @@
-# rook creates the bucket plus a loki-bucket Secret/ConfigMap with its s3 credentials and endpoint.
-# the bucket storage class reclaims with Delete, so argo must never delete this claim
+# rook creates the bucket plus a clickhouse-bucket Secret/ConfigMap with its s3 credentials and endpoint.
+# clickhouse's "cold" volume (logs older than 7 days) lives here. the bucket storage class reclaims with
+# Delete, so argo must never delete this claim
 apiVersion: objectbucket.io/v1alpha1
 kind: ObjectBucketClaim
 metadata:
-  name: loki-bucket
+  name: clickhouse-bucket
   namespace: logging
   annotations:
     argocd.argoproj.io/sync-options: Delete=false,Prune=false
     argocd.argoproj.io/sync-wave: "-1"
 spec:
-  bucketName: loki
+  bucketName: clickhouse-logs
   storageClassName: rook-ceph-bucket

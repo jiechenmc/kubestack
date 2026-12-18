@@ -1,7 +1,7 @@
 {
   "uid": "pod-overview",
   "title": "Pod Overview",
-  "description": "One pod (or a namespace): cpu/memory/restarts from cortex, logs from loki, traces from tempo",
+  "description": "One pod (or a namespace): cpu/memory/restarts from cortex, logs from clickhouse, traces from tempo",
   "tags": [
     "kubestack",
     "kubernetes",
@@ -83,7 +83,7 @@
       "type": "link",
       "icon": "external link",
       "targetBlank": false,
-      "url": "/a/grafana-lokiexplore-app/explore"
+      "url": "/explore?left={\"datasource\":\"clickhouse\"}"
     },
     {
       "title": "Explore traces",
@@ -351,8 +351,8 @@
       "type": "stat",
       "title": "Error logs in range",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
       },
       "gridPos": {
         "x": 16,
@@ -364,11 +364,13 @@
         {
           "refId": "A",
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
           },
-          "queryType": "instant",
-          "expr": "sum(count_over_time({k8s_namespace_name=~\"$namespace\", k8s_pod_name=~\"$pod\"} | detected_level=~\"error|critical|fatal\" [$__range]))"
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT count() FROM logs.logs WHERE $__timeFilter(timestamp) AND match(namespace, '^(${namespace:raw})$') AND match(pod, '^(${pod:raw})$') AND level IN ('error', 'fatal')"
         }
       ],
       "description": "",
@@ -631,8 +633,8 @@
       "type": "timeseries",
       "title": "Log volume by level",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
       },
       "gridPos": {
         "x": 0,
@@ -644,11 +646,13 @@
         {
           "refId": "A",
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
           },
-          "legendFormat": "{{detected_level}}",
-          "expr": "sum by (detected_level) (count_over_time({k8s_namespace_name=~\"$namespace\", k8s_pod_name=~\"$pod\"} |~ \"(?i)$search\" [$__auto]))"
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT $__timeInterval(timestamp) AS time, level, count() AS lines FROM logs.logs WHERE $__timeFilter(timestamp) AND match(namespace, '^(${namespace:raw})$') AND match(pod, '^(${pod:raw})$') AND match(message, '(?i)${search:raw}') GROUP BY time, level ORDER BY time"
         }
       ],
       "options": {
@@ -671,7 +675,8 @@
             "stacking": {
               "mode": "normal"
             }
-          }
+          },
+          "displayName": "${__field.labels.level}"
         },
         "overrides": [
           {
@@ -685,21 +690,6 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "red"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "critical"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "dark-red"
                 }
               }
             ]
@@ -723,21 +713,6 @@
             "matcher": {
               "id": "byName",
               "options": "warn"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "orange"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "warning"
             },
             "properties": [
               {
@@ -778,36 +753,6 @@
                 }
               }
             ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "trace"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "purple"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "unknown"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "text"
-                }
-              }
-            ]
           }
         ]
       }
@@ -817,8 +762,8 @@
       "type": "logs",
       "title": "Logs",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
       },
       "gridPos": {
         "x": 0,
@@ -830,10 +775,13 @@
         {
           "refId": "A",
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
           },
-          "expr": "{k8s_namespace_name=~\"$namespace\", k8s_pod_name=~\"$pod\"} |~ \"(?i)$search\""
+          "editorType": "sql",
+          "format": 2,
+          "queryType": "logs",
+          "rawSql": "SELECT timestamp, message AS body, level, container, pod, namespace, trace_id FROM logs.logs WHERE $__timeFilter(timestamp) AND match(namespace, '^(${namespace:raw})$') AND match(pod, '^(${pod:raw})$') AND match(message, '(?i)${search:raw}') ORDER BY timestamp DESC LIMIT 2000"
         }
       ],
       "options": {
