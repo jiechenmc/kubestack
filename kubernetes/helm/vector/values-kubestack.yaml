@@ -123,15 +123,15 @@ customConfig:
       max_events: 1000
       merge_strategies:
         message: concat_newline
-        timestamp: discard
-        source: discard
-        host: discard
-        namespace: discard
-        pod: discard
-        container: discard
-        service: discard
-        file: discard
-        stream: discard
+        timestamp: retain
+        source: retain
+        host: retain
+        namespace: retain
+        pod: retain
+        container: retain
+        service: retain
+        file: retain
+        stream: retain
 
     # clean, drop blank lines and set a level on every pod log line
     pods_level:
@@ -246,7 +246,7 @@ customConfig:
       auth:
         strategy: basic
         user: vector
-        password: ""
+        password: "${CLICKHOUSE_PASSWORD}"
       # columns the event doesn't have get their default; fields the table doesn't have are dropped
       # instead of failing the whole batch
       skip_unknown_fields: true
