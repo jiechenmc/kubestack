@@ -4,4 +4,5 @@ base:
     - git
     - dev
     - kubernetes
+    - journald
     - minion
