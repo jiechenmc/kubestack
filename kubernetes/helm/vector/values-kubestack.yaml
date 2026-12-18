@@ -32,9 +32,10 @@ tolerations:
 resources:
   requests:
     cpu: 50m
-    memory: 96Mi
+    memory: 128Mi
+  # headroom for catching up on a backlog (first start, or after clickhouse was down)
   limits:
-    memory: 512Mi
+    memory: 1Gi
 
 # own metrics (events in/out, buffer size, sink errors) for prometheus
 podMonitor:
@@ -59,6 +60,12 @@ customConfig:
       # cri splits lines over 16KiB; join them back (same limit the otel container parser had: 100KiB)
       auto_partial_merge: true
       max_merged_line_bytes: 102400
+      # only each container's live 0.log: crio keeps rotated copies (0.log.<date>, .gz) next to it, and
+      # reading those meant re-reading every pod's whole history (~550MB on one node) at first start,
+      # which ran vector out of memory before it shipped anything
+      exclude_paths_glob_patterns: ["**/*.log.*", "**/*.gz", "**/*.tmp"]
+      # pick up new pods' log files within 15s (default 60s)
+      glob_minimum_cooldown_ms: 15000
 
     journal:
       type: journald
