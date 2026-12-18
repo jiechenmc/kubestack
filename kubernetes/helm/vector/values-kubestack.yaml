@@ -35,7 +35,7 @@ resources:
     memory: 128Mi
   # headroom for catching up on a backlog (first start, or after clickhouse was down)
   limits:
-    memory: 1Gi
+    memory: 8Gi
 
 # own metrics (events in/out, buffer size, sink errors) for prometheus
 podMonitor:
