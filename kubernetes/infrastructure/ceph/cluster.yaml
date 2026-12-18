@@ -40,12 +40,15 @@ spec:
     cephx:
       csi:
         keyType: aes # required on kernels older than 7.0
+  # one mon per node: with a single mon, losing its node stops every rbd/cephfs/rgw client
+  # (2026-12-17: .245 went down and the whole cluster hung on storage). 3 keeps quorum with one node out
   mon:
-    count: 1
-    allowMultiplePerNode: true
+    count: 3
+    allowMultiplePerNode: false
+  # active + standby, on different nodes, so the dashboard/metrics survive a node going down
   mgr:
-    count: 1
-    allowMultiplePerNode: true
+    count: 2
+    allowMultiplePerNode: false
     modules:
       - name: rook
         enabled: true
