@@ -119,8 +119,9 @@ data:
   schema.sql: |
     CREATE DATABASE IF NOT EXISTS logs;
 
-    -- one row per log line. source: "pod" (container output) or "journald" (host systemd journal;
-    -- namespace/pod/container are empty, service is the unit, stream the syslog identifier)
+    -- one row per log line. source: "pod" (container output), "journald" (host systemd journal;
+    -- namespace/pod/container are empty, service is the unit, stream the syslog identifier) or "event"
+    -- (kubernetes events; stream is the reason, pod is set when the event is about a pod)
     CREATE TABLE IF NOT EXISTS logs.logs
     (
         timestamp  DateTime64(9) CODEC(Delta, ZSTD(1)),

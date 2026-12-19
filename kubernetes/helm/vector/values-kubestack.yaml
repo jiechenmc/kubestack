@@ -1,9 +1,10 @@
 # kubestack overrides for vector (chart defaults stay in values.yaml)
-# chart: vector/vector, Agent role = daemonset on every node. ships two kinds of logs into clickhouse
+# chart: vector/vector, Agent role = daemonset on every node. ships three kinds of logs into clickhouse
 # (logs.logs, kubernetes/infrastructure/logging/clickhouse.yaml):
 #   - pod logs from /var/log/pods, with namespace/pod/container/service from the kubernetes api
 #   - the host's systemd journal (kubelet, crio, salt-highstate, sshd, kernel), persisted to
 #     /var/log/journal by salt (salt/state/journald.sls)
+#   - kubernetes events, sent here over otlp by the otel-events collector
 # replaces the otel-logs collector + loki. the severity rules below are the ones it had, in vrl
 
 role: Agent
@@ -43,6 +44,21 @@ podMonitor:
 
 service:
   enabled: false
+  # also the ports of the vector-headless service. listed by hand because the chart doesn't derive the
+  # opentelemetry source's ports (kubernetes events from otel-events come in on otlp-http)
+  ports:
+    - name: api
+      port: 8686
+      protocol: TCP
+      targetPort: 8686
+    - name: prom-exporter
+      port: 9090
+      protocol: TCP
+      targetPort: 9090
+    - name: otlp-http
+      port: 4318
+      protocol: TCP
+      targetPort: 4318
 
 customConfig:
   data_dir: /vector-data-dir
@@ -75,6 +91,15 @@ customConfig:
       # conmon (crio's per-container monitor) chatter; the containers' own output comes from /var/log/pods
       exclude_matches:
         SYSLOG_IDENTIFIER: [conmon]
+
+    # kubernetes events from the otel-events collector (helm/opentelemetry-collector/values-events.yaml),
+    # through the vector-headless service
+    events:
+      type: opentelemetry
+      grpc:
+        address: 0.0.0.0:4317
+      http:
+        address: 0.0.0.0:4318
 
   transforms:
     # flatten a pod log event into the clickhouse columns
@@ -237,10 +262,40 @@ customConfig:
           "trace_id": "",
         }
 
+    # kubernetes events into the same columns: stream is the reason, host the node that reported it, pod
+    # only set when the event is about a pod. message: "BackOff Pod/mc-0: Back-off restarting ... (x12)"
+    events_shape:
+      type: remap
+      inputs: [events.logs]
+      source: |
+        a = object(.attributes) ?? {}
+        r = object(.resources) ?? {}
+        kind = string(r."k8s.object.kind") ?? ""
+        name = string(r."k8s.object.name") ?? ""
+        reason = string(a."k8s.event.reason") ?? ""
+        n = to_int(a."k8s.event.count") ?? 1
+        msg = reason + " " + kind + "/" + name + ": " + (string(.message) ?? "")
+        if n > 1 { msg = msg + " (x" + to_string(n) + ")" }
+        pod = if kind == "Pod" { name } else { "" }
+        lvl = if .severity_text == "Warning" { "warn" } else { "info" }
+        . = {
+          "timestamp": .timestamp,
+          "source": "event",
+          "host": string(r."k8s.node.name") ?? "",
+          "namespace": string(a."k8s.namespace.name") ?? "",
+          "pod": pod,
+          "container": "",
+          "service": "kubernetes-events",
+          "stream": reason,
+          "message": msg,
+          "level": lvl,
+          "trace_id": "",
+        }
+
   sinks:
     clickhouse:
       type: clickhouse
-      inputs: [pods_level, journal_shape]
+      inputs: [pods_level, journal_shape, events_shape]
       endpoint: http://clickhouse.logging.svc:8123
       database: logs
       table: logs

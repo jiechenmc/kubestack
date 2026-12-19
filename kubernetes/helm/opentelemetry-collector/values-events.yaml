@@ -1,0 +1,58 @@
+# kubestack overrides for opentelemetry-collector (chart defaults stay in values.yaml)
+# watches kubernetes events (the api server forgets them after an hour) and hands them to vector, which
+# writes them into clickhouse logs.logs as source = 'event' (events_shape in helm/vector/values-kubestack.yaml)
+
+mode: deployment
+fullnameOverride: otel-events
+# exactly one: every replica would ship every event again
+replicaCount: 1
+rollout:
+  strategy: Recreate
+
+image:
+  repository: otel/opentelemetry-collector-k8s
+
+presets:
+  # the k8s_events receiver and its rbac. it only ships events newer than its own start, so a restart
+  # duplicates nothing but misses what happened while it was down
+  kubernetesEvents:
+    enabled: true
+    useK8sEventsReceiver: true
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null # own metrics are scraped by the ServiceMonitor instead
+    otlp: null
+  exporters:
+    debug: null
+    otlp_http/vector:
+      endpoint: http://vector-headless.logging.svc:4318
+  service:
+    pipelines:
+      metrics: null
+      traces: null
+      logs:
+        receivers: [k8s_events]
+        processors: [memory_limiter, batch]
+        exporters: [otlp_http/vector]
+
+ports:
+  otlp:
+    enabled: false
+  otlp-http:
+    enabled: false
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true
+
+serviceMonitor:
+  enabled: true
