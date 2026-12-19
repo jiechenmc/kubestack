@@ -75,3 +75,6 @@ empty default zone and lists no buckets.
 - A very noisy log source may be the symptom of something recent. Check its rate over time before dropping it
 - ClickHouse config is mounted with `subPath`: changes need a pod restart. Schema changes are applied by
   hand (see the top of `kubernetes/infrastructure/logging/clickhouse.yaml`)
+- A new app never appears after a push: the root app syncs in waves and waits for each app to be healthy.
+  Any Ceph warning (e.g. `MON_DISK_LOW`) makes `ceph-cluster` Degraded and blocks every later wave. Fix the
+  warning (`ceph health detail`); until then `kubectl apply --server-side -f kubernetes/argocd/apps/<app>.yaml`
