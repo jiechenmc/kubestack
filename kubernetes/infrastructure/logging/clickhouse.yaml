@@ -67,6 +67,7 @@ data:
       <query_thread_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_thread_log>
       <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
       <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
+      <text_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></text_log>
       <!-- off: merging metric_log (1400+ columns) kept hitting the memory limit and retrying, which got log
            queries killed; prometheus scrapes the server metrics anyway. trace_log is clickhouse's own
            profiler, by far the biggest table on the pvc -->
