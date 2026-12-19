@@ -80,6 +80,9 @@ data:
         <grafana>
           <readonly>2</readonly>
           <max_execution_time>60</max_execution_time>
+          <!-- grafana's log volume query names the column logs.logs.timestamp, which the new analyzer can't
+               resolve when the database and table have the same name; the old one can -->
+          <enable_analyzer>0</enable_analyzer>
         </grafana>
       </profiles>
       <users>

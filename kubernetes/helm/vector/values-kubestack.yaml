@@ -246,7 +246,9 @@ customConfig:
       auth:
         strategy: basic
         user: vector
-        password: "${CLICKHOUSE_PASSWORD}"
+        # the clickhouse user has no password (users.xml in infrastructure/logging/clickhouse.yaml); anything
+        # else here gets a 403, which vector doesn't retry: it drops the logs
+        password: ""
       # columns the event doesn't have get their default; fields the table doesn't have are dropped
       # instead of failing the whole batch
       skip_unknown_fields: true
