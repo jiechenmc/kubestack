@@ -83,6 +83,9 @@ compactor:
   replicas: 1
   serviceMonitor:
     enabled: true
+  # compacting a day of blocks needs the source blocks and the result on disk at once; 2Gi (default) ran out
+  persistentVolume:
+    size: 10Gi
   env: *s3Env
   extraArgs: *expandEnv
 
