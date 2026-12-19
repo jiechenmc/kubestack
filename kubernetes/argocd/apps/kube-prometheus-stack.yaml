@@ -18,7 +18,7 @@ spec:
         releaseName: kube-prometheus-stack
         valueFiles:
           - values-kubestack.yaml
-    # extra grafana dashboards (configmaps the grafana sidecar loads): pod overview
+    # extra grafana dashboards (configmaps the grafana sidecar loads): pod overview, logs
     - repoURL: https://github.com/jiechenmc/kubestack.git
       targetRevision: main
       path: kubernetes/infrastructure/grafana

@@ -1,0 +1,430 @@
+{
+  "uid": "logs",
+  "title": "Logs",
+  "description": "All logs in clickhouse: pods and each node's systemd journal",
+  "tags": [
+    "kubestack",
+    "logs"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Pod Overview",
+      "type": "link",
+      "icon": "dashboard",
+      "targetBlank": false,
+      "url": "/d/pod-overview"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "source",
+        "label": "Source",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT source AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' ORDER BY v",
+        "definition": "SELECT DISTINCT source AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' ORDER BY v",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "namespace",
+        "label": "Namespace",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT namespace AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' AND $__conditionalAll(source IN (${source:singlequote}), $source) ORDER BY v",
+        "definition": "SELECT DISTINCT namespace AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' AND $__conditionalAll(source IN (${source:singlequote}), $source) ORDER BY v",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT service AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' AND $__conditionalAll(source IN (${source:singlequote}), $source) AND $__conditionalAll(namespace IN (${namespace:singlequote}), $namespace) ORDER BY v",
+        "definition": "SELECT DISTINCT service AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' AND $__conditionalAll(source IN (${source:singlequote}), $source) AND $__conditionalAll(namespace IN (${namespace:singlequote}), $namespace) ORDER BY v",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "pod",
+        "label": "Pod",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT pod AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' AND $__conditionalAll(namespace IN (${namespace:singlequote}), $namespace) AND $__conditionalAll(service IN (${service:singlequote}), $service) ORDER BY v",
+        "definition": "SELECT DISTINCT pod AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' AND $__conditionalAll(namespace IN (${namespace:singlequote}), $namespace) AND $__conditionalAll(service IN (${service:singlequote}), $service) ORDER BY v",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "host",
+        "label": "Node",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "clickhouse"
+        },
+        "query": "SELECT DISTINCT host AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' ORDER BY v",
+        "definition": "SELECT DISTINCT host AS v FROM logs.logs WHERE $__timeFilter(timestamp) AND v != '' ORDER BY v",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "level",
+        "label": "Level",
+        "type": "custom",
+        "query": "fatal,error,warn,info,debug,unknown",
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "fatal",
+            "value": "fatal",
+            "selected": false
+          },
+          {
+            "text": "error",
+            "value": "error",
+            "selected": false
+          },
+          {
+            "text": "warn",
+            "value": "warn",
+            "selected": false
+          },
+          {
+            "text": "info",
+            "value": "info",
+            "selected": false
+          },
+          {
+            "text": "debug",
+            "value": "debug",
+            "selected": false
+          },
+          {
+            "text": "unknown",
+            "value": "unknown",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "search",
+        "label": "Search (regex)",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Log volume by level",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeseries",
+          "rawSql": "SELECT $__timeInterval(timestamp) AS time, if(level = '', 'unknown', level) AS lvl, count() AS lines FROM logs.logs WHERE $__timeFilter(timestamp) AND $__conditionalAll(source IN (${source:singlequote}), $source) AND $__conditionalAll(namespace IN (${namespace:singlequote}), $namespace) AND $__conditionalAll(service IN (${service:singlequote}), $service) AND $__conditionalAll(pod IN (${pod:singlequote}), $pod) AND $__conditionalAll(host IN (${host:singlequote}), $host) AND $__conditionalAll(if(level = '', 'unknown', level) IN (${level:singlequote}), $level) AND match(message, concat('(?i)', ${search:sqlstring})) GROUP BY time, lvl ORDER BY time"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "displayName": "${__field.labels.lvl}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "error"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fatal"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "warn"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "info"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "debug"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Noisiest services",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT service, count() AS lines, countIf(level IN ('error', 'fatal')) AS errors FROM logs.logs WHERE $__timeFilter(timestamp) AND $__conditionalAll(source IN (${source:singlequote}), $source) AND $__conditionalAll(namespace IN (${namespace:singlequote}), $namespace) AND $__conditionalAll(service IN (${service:singlequote}), $service) AND $__conditionalAll(pod IN (${pod:singlequote}), $pod) AND $__conditionalAll(host IN (${host:singlequote}), $host) AND $__conditionalAll(if(level = '', 'unknown', level) IN (${level:singlequote}), $level) AND match(message, concat('(?i)', ${search:sqlstring})) GROUP BY service ORDER BY lines DESC LIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 3,
+      "type": "logs",
+      "title": "Logs",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 2,
+          "queryType": "logs",
+          "rawSql": "SELECT timestamp, message AS body, level, source, host, namespace, pod, container, service, trace_id FROM logs.logs WHERE $__timeFilter(timestamp) AND $__conditionalAll(source IN (${source:singlequote}), $source) AND $__conditionalAll(namespace IN (${namespace:singlequote}), $namespace) AND $__conditionalAll(service IN (${service:singlequote}), $service) AND $__conditionalAll(pod IN (${pod:singlequote}), $pod) AND $__conditionalAll(host IN (${host:singlequote}), $host) AND $__conditionalAll(if(level = '', 'unknown', level) IN (${level:singlequote}), $level) AND match(message, concat('(?i)', ${search:sqlstring})) ORDER BY timestamp DESC LIMIT 2000"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      },
+      "description": "Newest 2000 matching lines; narrow the filters or time range to see older ones"
+    }
+  ]
+}

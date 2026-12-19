@@ -200,12 +200,13 @@ customConfig:
           else if match(msg, r'(?i)\b(warn|warning|deprecated)\b') { lvl = "warn" }
           else { lvl = "info" }
         }
-        # one spelling per level
-        .level = get(
+        # one spelling per level. get returns null (not an error) for a level that needs no renaming
+        renamed = get(
           {"warning": "warn", "err": "error", "critical": "fatal", "crit": "fatal", "panic": "fatal",
            "dpanic": "fatal", "trace": "debug", "dbg": "debug", "eror": "error", "notice": "info",
            "information": "info"},
-          [lvl]) ?? lvl
+          [lvl]) ?? null
+        .level = if renamed != null { renamed } else { lvl }
 
         # trace id when the app logs one (json trace_id/traceId, logfmt trace_id=); links to tempo
         t = parse_regex(msg, r'(?i)"?trace_?id"?\s*[:=]\s*"?(?P<t>[0-9a-f]{32})') ?? null

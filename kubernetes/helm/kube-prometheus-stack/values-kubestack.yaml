@@ -306,6 +306,10 @@ grafana:
       folderAnnotation: grafana_folder
       provider:
         foldersFromFilesStructure: true
+  # grafana.db keeps a datasource after it leaves the list below; loki was replaced by clickhouse
+  deleteDatasources:
+    - name: Loki
+      orgId: 1
   additionalDataSources:
     - name: Cortex
       uid: cortex
