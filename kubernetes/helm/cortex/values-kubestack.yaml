@@ -28,6 +28,10 @@ config:
     ingestion_rate: 100000
     ingestion_burst_size: 400000
     max_outstanding_requests_per_tenant: 1000 # default 100; this is the 429
+  memberlist:
+    # re-join through the memberlist service every minute (default: never). after a node/dns outage the
+    # queriers on one node stayed split off with an empty ring and failed their queries (2026-12-18)
+    rejoin_interval: 1m
 
 # kube-prometheus-stack already provides rule evaluation and alertmanager
 alertmanager:
